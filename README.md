@@ -217,7 +217,7 @@ docker run -it --rm \
 **Ofelia** comes with three different logging drivers:
 - `mail` to send mails
 - `save` to save structured execution reports to a directory
-- `slack` to send messages via a slack webhook
+- `slack` to send messages via a slack incoming webhook ([slack docs](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/))
 
 These can be configured by setting the options listed below in the `[global]` section of your config.ini, or via docker labels on the `ofelia` container (regardless of where your job will actually be running).
 
