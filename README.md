@@ -201,6 +201,9 @@ services:
       ofelia.job-exec.datecron.command: "uname -a"
 ```
 
+>[!NOTE]
+>Socket proxies such as `tecnativa/docker-socket-proxy` close idle connections after 10 minutes by default. If a `job-exec` command runs silently past that timeout, Ofelia logs a warning and continues waiting for completion via exec inspection, though output produced after the disconnect will not be captured.
+
 ##### Using with TLS
 
 ```sh
