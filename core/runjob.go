@@ -36,8 +36,6 @@ type RunJob struct {
 	Volume      []string
 	VolumesFrom []string `gcfg:"volumes-from" mapstructure:"volumes-from,"`
 	Environment []string
-
-	containerID string
 }
 
 func NewRunJob(c DockerClient) *RunJob {
@@ -98,35 +96,33 @@ func (j *RunJob) Run(ctx *Context) error {
 		containerID = resp.Container.ID
 	}
 
-	j.containerID = containerID
-
 	if j.Container == "" {
 		defer func() {
-			if delErr := j.deleteContainer(ctx); delErr != nil {
+			if delErr := j.deleteContainer(ctx, containerID); delErr != nil {
 				ctx.Warn("Failed to delete container", "error", delErr)
 			}
 		}()
 	}
 
 	startTime := time.Now()
-	if err := j.startContainer(ctx); err != nil {
+	if err := j.startContainer(ctx, containerID); err != nil {
 		return err
 	}
 
-	err = j.watchContainer(ctx)
+	err = j.watchContainer(ctx, containerID)
 	if err == ErrUnexpected {
 		return err
 	}
 
-	if logsErr := j.fetchLogs(ctx, startTime); logsErr != nil {
+	if logsErr := j.fetchLogs(ctx, containerID, startTime); logsErr != nil {
 		ctx.Warn("Failed to fetch container logs", "error", logsErr)
 	}
 
 	return err
 }
 
-func (j *RunJob) fetchLogs(ctx *Context, startTime time.Time) error {
-	reader, err := j.Client.ContainerLogs(ctx.Context(), j.containerID, client.ContainerLogsOptions{
+func (j *RunJob) fetchLogs(ctx *Context, containerID string, startTime time.Time) error {
+	reader, err := j.Client.ContainerLogs(ctx.Context(), containerID, client.ContainerLogsOptions{
 		ShowStdout: true,
 		ShowStderr: true,
 		Since:      startTime.Format(time.RFC3339Nano),
@@ -209,14 +205,14 @@ func (j *RunJob) buildContainer(ctx *Context) (string, error) {
 	return resp.ID, nil
 }
 
-func (j *RunJob) startContainer(ctx *Context) error {
-	_, err := j.Client.ContainerStart(ctx.Context(), j.containerID, client.ContainerStartOptions{})
+func (j *RunJob) startContainer(ctx *Context, containerID string) error {
+	_, err := j.Client.ContainerStart(ctx.Context(), containerID, client.ContainerStartOptions{})
 	return err
 }
 
-func (j *RunJob) stopContainer(ctx *Context, timeout uint) error {
+func (j *RunJob) stopContainer(ctx *Context, containerID string, timeout uint) error {
 	t := int(timeout)
-	_, err := j.Client.ContainerStop(ctx.Context(), j.containerID, client.ContainerStopOptions{Timeout: &t})
+	_, err := j.Client.ContainerStop(ctx.Context(), containerID, client.ContainerStopOptions{Timeout: &t})
 	return err
 }
 
@@ -225,7 +221,7 @@ const (
 	maxProcessDuration = time.Hour * 24
 )
 
-func (j *RunJob) watchContainer(ctx *Context) error {
+func (j *RunJob) watchContainer(ctx *Context, containerID string) error {
 	var r time.Duration
 	for {
 		time.Sleep(watchDuration)
@@ -235,13 +231,13 @@ func (j *RunJob) watchContainer(ctx *Context) error {
 			return ErrMaxTimeRunning
 		}
 
-		resp, err := j.Client.ContainerInspect(ctx.Context(), j.containerID, client.ContainerInspectOptions{})
+		resp, err := j.Client.ContainerInspect(ctx.Context(), containerID, client.ContainerInspectOptions{})
 		if err != nil {
 			return err
 		}
 
 		if resp.Container.State == nil {
-			return fmt.Errorf("container %s has nil state", j.containerID)
+			return fmt.Errorf("container %s has nil state", containerID)
 		}
 		if !resp.Container.State.Running {
 			switch resp.Container.State.ExitCode {
@@ -256,11 +252,11 @@ func (j *RunJob) watchContainer(ctx *Context) error {
 	}
 }
 
-func (j *RunJob) deleteContainer(ctx *Context) error {
+func (j *RunJob) deleteContainer(ctx *Context, containerID string) error {
 	if delete, _ := strconv.ParseBool(j.Delete); !delete {
 		return nil
 	}
 
-	_, err := j.Client.ContainerRemove(ctx.Context(), j.containerID, client.ContainerRemoveOptions{})
+	_, err := j.Client.ContainerRemove(ctx.Context(), containerID, client.ContainerRemoveOptions{})
 	return err
 }
